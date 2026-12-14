@@ -1,2 +1,16 @@
-<!doctype html><meta charset="utf-8"><title>2W ride controller</title>
-<meta http-equiv="refresh" content="0; url=phone.html"><a href="phone.html">Open the ride controller</a>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BZ6 2W cluster demo</title>
+<style>
+:root{--bg:#0a0f16;--card:#121a25;--rim:#223044;--ink:#e8eef6;--dim:#6f8196;--blue:#3d8bff}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,"Segoe UI",Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:24px 16px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:20px;margin:0}p{color:var(--dim);margin:0;font-size:14px;line-height:1.5}
+a.card{display:block;background:var(--card);border:1px solid var(--rim);border-radius:16px;padding:18px;color:var(--ink);text-decoration:none}
+a.card b{display:block;font-size:17px;margin-bottom:4px;color:#8fb8ff}
+</style></head><body><main>
+<h1>BZ6 connected 2W cluster</h1>
+<p>Phone → Bluetooth LE → PIC32WM-BZ6 → UART → PC cluster</p>
+<a class="card" href="phone.html"><b>Ride controller (phone)</b><p>Open in Chrome on Android. Throttle, brake, indicators, gear, rear sensor over BLE.</p></a>
+<a class="card" href="cluster.html"><b>Instrument cluster (PC)</b><p>Open in Chrome or Edge on the laptop and connect the BZ6 USB-UART (MCP2200). On a phone it runs in Simulate mode only. Debug panel: Debug button or D key.</p></a>
+</main></body></html>

@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2W connected cluster</title>
+<style>
+  :root{
+    --bg:#05070b; --panel:#0c1118; --rim:#1b2430; --ink:#e8eef6; --dim:#5d6b7c; --off:#1c2530;
+    --green:#21e07a; --amber:#ffb020; --red:#ff3b3b; --blue:#3d8bff; --cyan:#2fd6ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden}
+  .wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px}
+  .cluster{position:relative;width:min(96vw,1200px);aspect-ratio:2.5/1;background:radial-gradient(ellipse at 50% 60%,#101824 0%,#070a0f 70%);
+    border:2px solid var(--rim);border-radius:48% 48% 18% 18%/60% 60% 22% 22%;box-shadow:0 0 60px #000 inset,0 0 40px #0b1a2a;overflow:hidden}
+  svg{position:absolute;inset:0;width:100%;height:100%}
+  .tt{fill:var(--off);transition:fill .08s}
+  .on-green{fill:var(--green);filter:drop-shadow(0 0 6px var(--green))}
+  .on-amber{fill:var(--amber);filter:drop-shadow(0 0 6px var(--amber))}
+  .on-red{fill:var(--red);filter:drop-shadow(0 0 8px var(--red))}
+  .on-blue{fill:var(--blue);filter:drop-shadow(0 0 8px var(--blue))}
+  text{font-family:"Segoe UI",system-ui,sans-serif}
+  .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;font-size:14px;color:var(--dim)}
+  button{background:#142030;color:var(--ink);border:1px solid #2a3a4e;border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer}
+  button:hover{background:#1b2b40}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--rim);border-radius:99px}
+  .dot{width:9px;height:9px;border-radius:50%;background:#3a4656}
+  .dot.ok{background:var(--green);box-shadow:0 0 6px var(--green)}
+  .dot.warn{background:var(--amber)}
+  #log{font:12px Consolas,monospace;color:#6f8196;height:1.4em;overflow:hidden;white-space:nowrap;max-width:96vw}
+  .help{font-size:12px;color:#435063}
+  .brakeflash{animation:bf .5s ease-out}
+  @keyframes bf{from{box-shadow:0 0 120px #ff3b3b88 inset}to{box-shadow:0 0 60px #000 inset}}
+  #dbg{position:fixed;right:12px;bottom:12px;width:min(560px,94vw);max-height:60vh;display:none;flex-direction:column;gap:6px;
+       background:#0b1119ee;border:1px solid #2a3a4e;border-radius:12px;padding:10px;font:12px Consolas,monospace;color:#9fb0c3;z-index:9}
+  #dbg.show{display:flex}
+  #dbgStats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+  #dbgStats b{color:#e8eef6;font-weight:600}
+  #dbgLog{flex:1;overflow:auto;background:#05080c;border-radius:6px;padding:6px;min-height:120px;white-space:pre}
+  #dbgLog .e{color:#ff6b6b}#dbgLog .w{color:#ffb020}#dbgLog .i{color:#5d6b7c}
+  #dbg .row{display:flex;gap:6px;flex-wrap:wrap}
+  #dbg button{padding:4px 8px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="cluster" id="cluster">
+    <svg viewBox="0 0 1000 400" aria-label="Instrument cluster">
+      <defs>
+        <linearGradient id="arcg" x1="0" x2="1">
+          <stop offset="0" stop-color="#2fd6ff"/><stop offset=".7" stop-color="#21e07a"/><stop offset="1" stop-color="#ff3b3b"/>
+        </linearGradient>
+      </defs>
+      <!-- speed arc -->
+      <path id="arcBg" d="" fill="none" stroke="#141d28" stroke-width="22" stroke-linecap="round"/>
+      <path id="arcFg" d="" fill="none" stroke="url(#arcg)" stroke-width="22" stroke-linecap="round"/>
+      <g id="ticks"></g>
+      <text id="speed" x="500" y="245" text-anchor="middle" font-size="120" font-weight="700" fill="#e8eef6">0</text>
+      <text x="500" y="282" text-anchor="middle" font-size="22" fill="#5d6b7c" letter-spacing="4">km/h</text>
+
+      <!-- gear -->
+      <rect x="455" y="300" width="90" height="70" rx="12" fill="#0b121b" stroke="#1b2430"/>
+      <text id="gear" x="500" y="352" text-anchor="middle" font-size="50" font-weight="700" fill="#21e07a">N</text>
+
+      <!-- left / right indicators -->
+      <path id="tLeft"  class="tt" d="M70 70 l60 -40 v24 h50 v32 h-50 v24 z"/>
+      <path id="tRight" class="tt" d="M930 70 l-60 -40 v24 h-50 v32 h50 v24 z"/>
+
+      <!-- high beam (blue) -->
+      <g transform="translate(250,40)">
+        <path id="tBeam" class="tt" d="M40 6 a28 26 0 0 1 0 52 q-14 -26 0 -52z M-6 10 h34 v6 h-34z M-6 24 h34 v6 h-34z M-6 38 h34 v6 h-34z M-6 52 h34 v6 h-34z"/>
+      </g>
+      <!-- brake (!) -->
+      <g transform="translate(700,72)">
+        <circle id="tBrakeC" class="tt" r="30"/>
+        <circle r="22" fill="#070a0f"/>
+        <text id="tBrakeT" class="tt" y="12" text-anchor="middle" font-size="34" font-weight="800">!</text>
+        <text id="tBrakeL" class="tt" y="54" text-anchor="middle" font-size="16" font-weight="700" letter-spacing="2">BRAKE</text>
+      </g>
+      <!-- horn -->
+      <g transform="translate(370,48)">
+        <path id="tHorn" class="tt" d="M0 14 h14 l22 -14 v52 l-22 -14 h-14z M44 6 q14 20 0 40 l-5 -4 q10 -16 0 -32z"/>
+      </g>
+      <!-- hazard triangle -->
+      <g transform="translate(580,44)">
+        <path id="tHaz" class="tt" d="M30 0 l30 52 h-60z M30 14 l-18 31 h36z" fill-rule="evenodd"/>
+      </g>
+      <!-- side stand -->
+      <g transform="translate(110,170)">
+        <path id="tStand" class="tt" d="M0 30 h70 v8 h-70z M30 38 l-16 34 h8 l16 -34z"/>
+        <text id="tStandL" class="tt" x="35" y="96" text-anchor="middle" font-size="14" font-weight="700" letter-spacing="1">SIDE STAND</text>
+      </g>
+
+      <!-- engine / board temperature -->
+      <g transform="translate(80,300)">
+        <text x="0" y="0" font-size="15" fill="#5d6b7c" letter-spacing="2">TEMP · BZ6 SENSOR</text>
+        <rect x="0" y="12" width="230" height="14" rx="7" fill="#141d28"/>
+        <rect id="tempBar" x="0" y="12" width="0" height="14" rx="7" fill="#21e07a"/>
+        <text id="tempTxt" x="0" y="56" font-size="26" font-weight="700" fill="#e8eef6">-- °C</text>
+      </g>
+
+      <!-- reverse / parking sensor -->
+      <g transform="translate(720,290)">
+        <text x="0" y="0" font-size="15" fill="#5d6b7c" letter-spacing="2">REAR SENSOR</text>
+        <g id="park"></g>
+        <text id="parkTxt" x="0" y="74" font-size="22" font-weight="700" fill="#5d6b7c">OFF</text>
+      </g>
+      <!-- link status -->
+      <text id="linkTxt" x="500" y="30" text-anchor="middle" font-size="15" fill="#5d6b7c" letter-spacing="2">WAITING FOR BZ6</text>
+    </svg>
+  </div>
+
+  <div class="bar">
+    <button id="btnConnect">Connect BZ6 (serial)</button>
+    <button id="btnDemo">Simulate</button>
+    <span class="pill"><span class="dot" id="dSerial"></span>BZ6 UART</span>
+    <span class="pill"><span class="dot" id="dPhone"></span>Phone over BLE</span>
+    <span class="pill" id="rate">0 msg/s</span>
+    <button id="btnDbg">Debug</button>
+  </div>
+  <div id="dbg" aria-label="Debug panel">
+    <div id="dbgStats">
+      <span>lines <b id="dLines">0</b></span><span>$CL <b id="dCL">0</b></span><span>$HB <b id="dHB">0</b></span>
+      <span>unparsed <b id="dBad">0</b></span><span>HB age <b id="dAge">–</b></span><span>bytes <b id="dBytes">0</b></span>
+    </div>
+    <div id="dbgLog"></div>
+    <div class="row">
+      <button data-inj="$CL,2,1">inject brake on</button><button data-inj="$CL,2,0">brake off</button>
+      <button data-inj="$CL,1,80">speed 80</button><button data-inj="$CL,3,1">left on</button>
+      <button data-inj="$HB,325,1">fake HB</button>
+      <button id="dbgCopy">Copy log</button><button id="dbgSave">Save log</button><button id="dbgClear">Clear</button>
+    </div>
+    <div class="i">Web Serial: <span id="dSupport"></span> · secure context: <span id="dSecure"></span> · <span id="dUA"></span></div>
+  </div>
+  <div id="log">Click "Connect BZ6 (serial)" and pick the board's USB-UART port (MCP2200, 115200 baud).</div>
+  <div class="help">Keyboard fallback: ↑/↓ speed · ← → indicators · B brake · H high beam · Space horn · Z hazard · S side stand · G gear · R rear sensor</div>
+</div>
+
+<script>
+// ---------------- state ----------------
+const S = { speed:0, shown:0, brake:0, left:0, right:0, beam:0, horn:0, park:255, gear:0, stand:0, hazard:0,
+            temp:null, phone:0, lastHB:0, lastMsg:0 };
+const $ = id => document.getElementById(id);
+const SIG = {1:'speed',2:'brake',3:'left',4:'right',5:'beam',6:'horn',7:'park',8:'gear',9:'stand',10:'hazard'};
+
+// ---------------- gauge geometry ----------------
+const CX=500, CY=250, R=200, A0=-215, A1=35, VMAX=160;
+function pt(a,r){const t=a*Math.PI/180;return [CX+r*Math.cos(t),CY+r*Math.sin(t)]}
+function arc(a0,a1,r){const [x0,y0]=pt(a0,r),[x1,y1]=pt(a1,r);const large=(a1-a0)>180?1:0;return `M${x0} ${y0} A${r} ${r} 0 ${large} 1 ${x1} ${y1}`}
+$('arcBg').setAttribute('d',arc(A0,A1,R));
+(function ticks(){let g='';for(let v=0;v<=VMAX;v+=10){const a=A0+(A1-A0)*v/VMAX;const major=v%20===0;
+  const [x0,y0]=pt(a,R-24),[x1,y1]=pt(a,R-(major?44:34));g+=`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${major?'#6f8196':'#2a3646'}" stroke-width="${major?3:2}"/>`;
+  if(major){const [tx,ty]=pt(a,R-66);g+=`<text x="${tx}" y="${ty+6}" text-anchor="middle" font-size="17" fill="#6f8196">${v}</text>`}}
+  $('ticks').innerHTML=g})();
+(function parkBars(){let g='';for(let i=0;i<5;i++){g+=`<rect id="pk${i}" class="tt" x="${i*42}" y="16" width="36" height="32" rx="5"/>`}$('park').innerHTML=g})();
+
+// ---------------- render ----------------
+let blinkOn=false; setInterval(()=>{blinkOn=!blinkOn},400);   // ~1.25 Hz indicator flash
+function set(id,cls,on){const e=$(id);e.classList.remove('on-green','on-amber','on-red','on-blue');if(on)e.classList.add(cls)}
+function frame(){
+  S.shown += (S.speed-S.shown)*0.15;
+  const v=Math.max(0,Math.min(VMAX,S.shown));
+  $('arcFg').setAttribute('d', v<0.5? '' : arc(A0, A0+(A1-A0)*v/VMAX, R));
+  $('speed').textContent=Math.round(S.shown);
+  $('gear').textContent = S.gear===0?'N':S.gear;
+  $('gear').setAttribute('fill', S.gear===0?'#21e07a':'#e8eef6');
+  const haz=S.hazard&&blinkOn;
+  set('tLeft','on-green',(S.left&&blinkOn)||haz);
+  set('tRight','on-green',(S.right&&blinkOn)||haz);
+  set('tHaz','on-red',haz);
+  set('tBeam','on-blue',S.beam);
+  ['tBrakeC','tBrakeT','tBrakeL'].forEach(i=>set(i,'on-red',S.brake));
+  set('tHorn','on-amber',S.horn);
+  set('tStand','on-amber',S.stand&&blinkOn); set('tStandL','on-amber',S.stand);
+  // rear sensor: 5 bars, closer = more bars, red when < 30 cm
+  const d=S.park, active=d!==255;
+  const n= !active?0: d>=200?1: d>=120?2: d>=70?3: d>=30?4:5;
+  for(let i=0;i<5;i++){set('pk'+i, n>=4?'on-red':'on-amber', i<n && (n<5 || blinkOn))}
+  $('parkTxt').textContent = active? `${d} cm` : 'OFF';
+  $('parkTxt').setAttribute('fill', !active?'#5d6b7c': n>=4?'#ff3b3b':'#ffb020');
+  // temp
+  if(S.temp!==null){const t=S.temp;$('tempTxt').textContent=t.toFixed(1)+' °C';
+    const f=Math.max(0,Math.min(1,(t-15)/45));$('tempBar').setAttribute('width',230*f);
+    $('tempBar').setAttribute('fill',t>45?'#ff3b3b':t>35?'#ffb020':'#21e07a')}
+  // link
+  const now=performance.now(), serialAlive = now-S.lastHB<3000 || now-S.lastMsg<3000;
+  $('dSerial').className='dot '+(port? (serialAlive?'ok':'warn') : (demo?'warn':''));
+  $('dPhone').className='dot '+(S.phone?'ok':'');
+  $('linkTxt').textContent = demo? 'SIMULATION MODE' : !port? 'WAITING FOR BZ6' : !serialAlive? 'BZ6 PORT OPEN · NO DATA' : S.phone? 'PHONE CONNECTED VIA BZ6 BLE' : 'BZ6 ONLINE · PAIR PHONE';
+  $('linkTxt').setAttribute('fill', S.phone||demo? '#21e07a':'#5d6b7c');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------------- protocol ----------------
+let msgCount=0; setInterval(()=>{$('rate').textContent=msgCount+' msg/s';msgCount=0},1000);
+function apply(sig,val){
+  const k=SIG[sig]; if(!k) return;
+  if(k==='brake' && val && !S.brake){const c=$('cluster');c.classList.remove('brakeflash');void c.offsetWidth;c.classList.add('brakeflash')}
+  S[k]=val; S.lastMsg=performance.now(); msgCount++;
+}
+function handleLine(line){
+  line=line.trim(); if(!line) return;
+  $('log').textContent='« '+line;
+  D.lines++;
+  let m;
+  if((m=line.match(/^\$CL,(\d+),(\d+)/))){ apply(+m[1],+m[2]); S.phone=1; D.cl++; dlog('« '+line); }
+  else if((m=line.match(/^\$HB,(-?\d+),(\d)/))){ S.temp=(+m[1])/10; S.phone=+m[2]; S.lastHB=performance.now(); D.hb++; if(D.verboseHB) dlog('« '+line,'i'); }
+  else { D.bad++; dlog('« '+line,'w'); }   // firmware console text ([BLE] ...) or garbage = wrong baud
+}
+
+// ---------------- debug panel (open with Debug button, D key, or ?debug in URL) ----------------
+const D={lines:0,cl:0,hb:0,bad:0,bytes:0,verboseHB:false,buf:[]};
+function dlog(msg,cls){
+  const t=new Date().toISOString().slice(11,23), s=`${t} ${msg}`;
+  D.buf.push(s); if(D.buf.length>2000) D.buf.shift();
+  const el=$('dbgLog'); if(!el) return;
+  const div=document.createElement('div'); if(cls) div.className=cls; div.textContent=s; el.appendChild(div);
+  while(el.childNodes.length>300) el.removeChild(el.firstChild);
+  el.scrollTop=el.scrollHeight;
+}
+function dbgToggle(){ $('dbg').classList.toggle('show'); }
+$('btnDbg').onclick=dbgToggle;
+if(/[?&]debug/.test(location.search)) $('dbg').classList.add('show');
+$('dSupport').textContent=('serial' in navigator)?'yes':'NO (use desktop Chrome/Edge)';
+$('dSecure').textContent=String(window.isSecureContext);
+$('dUA').textContent=(navigator.userAgentData?.brands||[]).map(b=>b.brand+' '+b.version).filter(s=>!/Not/.test(s)).join(', ')||navigator.userAgent.slice(0,60);
+document.querySelectorAll('[data-inj]').forEach(b=>b.onclick=()=>{ dlog('inject '+b.dataset.inj,'i'); handleLine(b.dataset.inj); });
+$('dbgClear').onclick=()=>{D.buf=[];$('dbgLog').textContent=''};
+$('dbgCopy').onclick=async()=>{ try{await navigator.clipboard.writeText(D.buf.join('\n'));dlog('log copied to clipboard','i')}catch(e){dlog('copy failed: '+e.message,'e')} };
+$('dbgSave').onclick=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([D.buf.join('\n')],{type:'text/plain'}));
+  a.download='cluster-log-'+Date.now()+'.txt'; a.click(); };
+setInterval(()=>{ $('dLines').textContent=D.lines; $('dCL').textContent=D.cl; $('dHB').textContent=D.hb; $('dBad').textContent=D.bad; $('dBytes').textContent=D.bytes;
+  $('dAge').textContent=S.lastHB? ((performance.now()-S.lastHB)/1000).toFixed(1)+' s':'–'; },500);
+addEventListener('error',e=>dlog('JS error: '+e.message+' @'+(e.lineno||'?'),'e'));
+addEventListener('unhandledrejection',e=>dlog('Promise: '+(e.reason?.message||e.reason),'e'));
+dlog('cluster page loaded · '+location.href,'i');
+
+// ---------------- Web Serial ----------------
+let port=null, reader=null;
+$('btnConnect').onclick = async ()=>{
+  if(!('serial' in navigator)){alert('Web Serial needs Chrome or Edge on desktop (open this file via http://localhost or file://).');return}
+  try{
+    if(port){await disconnect();return}
+    port = await navigator.serial.requestPort();
+    await port.open({baudRate:115200, flowControl:'none'});
+    try{ await port.setSignals({dataTerminalReady:true, requestToSend:true}); }catch(e){}
+    demoStop();
+    $('btnConnect').textContent='Disconnect';
+    $('log').textContent='Port open — waiting for $HB heartbeat from BZ6…';
+    { const i=port.getInfo(); dlog('port open 115200 · USB VID 0x'+(i.usbVendorId||0).toString(16)+' PID 0x'+(i.usbProductId||0).toString(16)+(i.usbProductId===0xdf?' (MCP2200 OK)':i.usbProductId===0x810b?' (PKoB4 = wrong port, pick the MCP2200 one)':''),'i'); }
+    readLoop();
+  }catch(e){ $('log').textContent='Serial: '+e.message; dlog('serial open failed: '+e.message,'e'); port=null; }
+};
+async function readLoop(){
+  const dec=new TextDecoder(); let buf='';
+  while(port && port.readable){
+    reader=port.readable.getReader();
+    try{
+      for(;;){const {value,done}=await reader.read(); if(done)break;
+        D.bytes+=value.length; buf+=dec.decode(value,{stream:true}); let i;
+        while((i=buf.indexOf('\n'))>=0){handleLine(buf.slice(0,i)); buf=buf.slice(i+1)}
+        if(buf.length>4096) buf='';}
+    }catch(e){ $('log').textContent='Serial read: '+e.message; dlog('serial read error: '+e.message,'e'); }
+    finally{ reader.releaseLock(); }
+    if(!port) break;
+  }
+}
+async function disconnect(){
+  try{ if(reader) await reader.cancel(); await port.close(); }catch(e){}
+  port=null; $('btnConnect').textContent='Connect BZ6 (serial)'; S.phone=0;
+}
+if('serial' in navigator){ navigator.serial.addEventListener('disconnect', e=>{ if(e.target===port){ port=null; $('btnConnect').textContent='Connect BZ6 (serial)'; $('log').textContent='BZ6 unplugged'; } }); }
+
+// ---------------- simulation + keyboard fallback ----------------
+let demo=null, t0=0;
+function demoStop(){ if(demo){clearInterval(demo);demo=null;$('btnDemo').textContent='Simulate'} }
+$('btnDemo').onclick=()=>{
+  if(demo){demoStop();return}
+  $('btnDemo').textContent='Stop simulation'; t0=performance.now();
+  demo=setInterval(()=>{const t=(performance.now()-t0)/1000, c=t%30;
+    S.speed = c<12? c*9 : c<18? 108 : c<24? 108-(c-18)*18 : 0;
+    S.brake = (c>=18&&c<24)?1:0; S.gear = S.speed<1?0: Math.min(5,1+Math.floor(S.speed/25));
+    S.left = (c>=8&&c<12)?1:0; S.beam=(c>=12&&c<18)?1:0;
+    S.park = c>=25? Math.max(10,250-(c-25)*55|0) : 255;
+    if(S.temp===null||!port) S.temp = 31+3*Math.sin(t/7);
+  },100);
+};
+const key=(k,down)=>{
+  switch(k){
+    case 'ArrowUp': if(down) S.speed=Math.min(VMAX,S.speed+5); break;
+    case 'ArrowDown': if(down) S.speed=Math.max(0,S.speed-5); break;
+    case 'ArrowLeft': if(down){S.left=!S.left|0;S.right=0} break;
+    case 'ArrowRight': if(down){S.right=!S.right|0;S.left=0} break;
+    case 'b': case 'B': apply(2,down?1:0); break;
+    case ' ': S.horn=down?1:0; break;
+    case 'h': case 'H': if(down) S.beam=!S.beam|0; break;
+    case 'z': case 'Z': if(down) S.hazard=!S.hazard|0; break;
+    case 's': case 'S': if(down) S.stand=!S.stand|0; break;
+    case 'g': case 'G': if(down) S.gear=(S.gear+1)%6; break;
+    case 'd': case 'D': if(down) dbgToggle(); break;
+    case 'r': case 'R': if(down) S.park = S.park===255?150: S.park>30? S.park-40 : 255; break;
+    default: return false;
+  } return true;
+};
+addEventListener('keydown',e=>{ if(!e.repeat||e.key.startsWith('Arrow')) if(key(e.key,true)) e.preventDefault() });
+addEventListener('keyup',e=>{ if(e.key===' '||e.key==='b'||e.key==='B') key(e.key,false) });
+</script>
+</body>
+</html>
