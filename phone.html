@@ -45,6 +45,7 @@
   </header>
   <button id="btnConn">Connect to BZ6 cluster</button>
   <div id="err"></div>
+  <button id="btnAll" style="background:none;border:0;color:#6f8196;font-size:13px;text-decoration:underline;padding:0">Board not listed? Show all Bluetooth devices</button>
 
   <section class="card">
     <div class="lbl"><span>Throttle</span><span id="temp">BZ6 temp --</span></div>
@@ -104,12 +105,18 @@ async function pump(){
 }
 
 // ---- connection ----
-$('btnConn').onclick = async ()=>{
+$('btnConn').onclick = ()=>connect(false);
+$('btnAll').onclick = ()=>connect(true);
+async function connect(showAll){
   $('err').textContent='';
   if(connected){ dev.gatt.disconnect(); return; }
   if(!navigator.bluetooth){ $('err').textContent='Web Bluetooth not available: open this page in Chrome on Android over https.'; return; }
   try{
-    dev = await navigator.bluetooth.requestDevice({ filters:[{namePrefix:'BLE_SENSOR'}], optionalServices:[SVC] });
+    // Match the BZ6 by name, by Microchip company ID (0x00CD) in the advert, or by the Transparent UART service.
+    const opts = showAll ? { acceptAllDevices:true, optionalServices:[SVC] }
+      : { filters:[ {namePrefix:'BLE_SENSOR'}, {namePrefix:'BLE_'}, {services:[SVC]}, {manufacturerData:[{companyIdentifier:0x00CD}]} ],
+          optionalServices:[SVC] };
+    dev = await navigator.bluetooth.requestDevice(opts);
     dev.addEventListener('gattserverdisconnected', onDisc);
     $('st').textContent='Connecting…';
     const gatt = await dev.gatt.connect();
@@ -122,7 +129,7 @@ $('btnConn').onclick = async ()=>{
     $('btnConn').textContent='Disconnect'; $('btnConn').classList.add('connected');
     resync();
   }catch(e){ $('err').textContent=e.message; $('st').textContent='Not connected'; }
-};
+}
 function onDisc(){ connected=false; busy=false; pending.clear(); $('dot').className='dot'; $('st').textContent='Disconnected';
   $('btnConn').textContent='Reconnect to BZ6 cluster'; $('btnConn').classList.remove('connected'); }
 function onNotify(e){
